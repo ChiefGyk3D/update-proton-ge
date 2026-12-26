@@ -36,21 +36,35 @@ ARCH="$(uname -m)"
 if command -v jq &>/dev/null; then
     version=$(echo "$release_info" | jq -r '.tag_name')
     tarball_url=$(echo "$release_info" | jq -r --arg arch "$ARCH" '
-        ([.assets[] | select(.name | endswith("-" + $arch + ".tar.gz")) | .browser_download_url][0])
-        // ([.assets[] | select(.name | endswith(".tar.gz")) | .browser_download_url][0])
-        // empty
+        ([.assets[] | select(.name | endswith("-" + $arch + ".tar.gz")) | .browser_download_url]) as $arch_matches
+        | ([.assets[] | select(.name | endswith(".tar.gz")) | .browser_download_url]) as $all_matches
+        | if ($arch_matches | length) == 1 then $arch_matches[0]
+          elif ($arch_matches | length) == 0 and ($all_matches | length) == 1 then $all_matches[0]
+          else empty end
     ')
     checksum_url=$(echo "$release_info" | jq -r --arg arch "$ARCH" '
-        ([.assets[] | select(.name | endswith("-" + $arch + ".sha512sum")) | .browser_download_url][0])
-        // ([.assets[] | select(.name | endswith(".sha512sum")) | .browser_download_url][0])
-        // empty
+        ([.assets[] | select(.name | endswith("-" + $arch + ".sha512sum")) | .browser_download_url]) as $arch_matches
+        | ([.assets[] | select(.name | endswith(".sha512sum")) | .browser_download_url]) as $all_matches
+        | if ($arch_matches | length) == 1 then $arch_matches[0]
+          elif ($arch_matches | length) == 0 and ($all_matches | length) == 1 then $all_matches[0]
+          else empty end
     ')
 else
     version=$(echo "$release_info" | grep '"tag_name"' | head -n1 | cut -d\" -f4)
     tarball_url=$(echo "$release_info" | grep browser_download_url | cut -d\" -f4 | grep -E -- "-${ARCH}\.tar\.gz$" | head -n1 || true)
-    [[ -z "$tarball_url" ]] && tarball_url=$(echo "$release_info" | grep browser_download_url | cut -d\" -f4 | grep '\.tar\.gz$' | head -n1 || true)
+    if [[ -z "$tarball_url" ]]; then
+        all_tarballs=$(echo "$release_info" | grep browser_download_url | cut -d\" -f4 | grep '\.tar\.gz$' || true)
+        if [[ -n "$all_tarballs" ]] && [[ $(printf '%s\n' "$all_tarballs" | wc -l) -eq 1 ]]; then
+            tarball_url="$all_tarballs"
+        fi
+    fi
     checksum_url=$(echo "$release_info" | grep browser_download_url | cut -d\" -f4 | grep -E -- "-${ARCH}\.sha512sum$" | head -n1 || true)
-    [[ -z "$checksum_url" ]] && checksum_url=$(echo "$release_info" | grep browser_download_url | cut -d\" -f4 | grep '\.sha512sum$' | head -n1 || true)
+    if [[ -z "$checksum_url" ]]; then
+        all_checksums=$(echo "$release_info" | grep browser_download_url | cut -d\" -f4 | grep '\.sha512sum$' || true)
+        if [[ -n "$all_checksums" ]] && [[ $(printf '%s\n' "$all_checksums" | wc -l) -eq 1 ]]; then
+            checksum_url="$all_checksums"
+        fi
+    fi
 fi
 
 if [[ -z "$tarball_url" || -z "$checksum_url" ]]; then
